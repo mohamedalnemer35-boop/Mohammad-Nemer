@@ -1,0 +1,6 @@
+{
+  "name": "شاشة",
+  "description": "منصة عصرية لمشاهدة القنوات التلفزيونية العربية والعالمية المباشرة بجودة عالية مع دعم قوائم M3U والمفضلة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,374 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized control panel administrator UID record.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Verified administrator email address."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Administrator display name."
+        },
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "UID of the admin who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": ["email", "displayName", "ownerId", "createdAt", "updatedAt"]
+    },
+    "IptvServer": {
+      "title": "IptvServer",
+      "description": "IPTV streaming server (Xtream Codes host or M3U playlist source) managed by administrators.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Human-readable server label."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["xtream", "m3u"],
+          "description": "Server integration protocol."
+        },
+        "serverUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 500,
+          "pattern": "^https?://.+$",
+          "description": "Base Xtream server URL or direct M3U playlist URL."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether this server is currently active for subscribers."
+        },
+        "isDefault": {
+          "type": "boolean",
+          "description": "Whether this server is selected by default when adding subscribers."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional admin notes about the server."
+        },
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Admin UID who created the server."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last modified."
+        }
+      },
+      "required": ["name", "type", "serverUrl", "isActive", "isDefault", "notes", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Subscriber": {
+      "title": "Subscriber",
+      "description": "Full subscriber account record stored strictly for administrators (isolated from public reads).",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Subscriber display name."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_.\\-]+$",
+          "description": "Unique login username."
+        },
+        "loginKey": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "SHA-256 credential lookup key referencing subscriberLogins."
+        },
+        "serverId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Assigned IPTV server document ID."
+        },
+        "serverName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Denormalized server name."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"],
+          "description": "Subscription activation status."
+        },
+        "expiresAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Subscription expiry date (YYYY-MM-DD)."
+        },
+        "maxDevices": {
+          "type": "integer",
+          "description": "Maximum allowed devices (1 to 10)."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Optional subscriber contact phone (admin-only PII)."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional admin notes (admin-only)."
+        },
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Admin UID who created the subscriber."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "displayName",
+        "username",
+        "loginKey",
+        "serverId",
+        "serverName",
+        "status",
+        "expiresAt",
+        "maxDevices",
+        "phone",
+        "notes",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubscriberLogin": {
+      "title": "SubscriberLogin",
+      "description": "Non-PII credential-keyed lookup document allowing exact-match login without exposing the subscribers list.",
+      "type": "object",
+      "properties": {
+        "subscriberId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Linked subscriber document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Subscriber display name."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_.\\-]+$",
+          "description": "Subscriber username."
+        },
+        "serverId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Assigned server ID."
+        },
+        "serverName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Assigned server name."
+        },
+        "serverType": {
+          "type": "string",
+          "enum": ["xtream", "m3u"],
+          "description": "Assigned server protocol."
+        },
+        "serverUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 500,
+          "pattern": "^https?://.+$",
+          "description": "Assigned server URL for direct playback connection."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"],
+          "description": "Subscription status."
+        },
+        "expiresAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Subscription expiry date (YYYY-MM-DD)."
+        },
+        "maxDevices": {
+          "type": "integer",
+          "description": "Maximum allowed devices (1 to 10)."
+        },
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Admin UID who created this record."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "subscriberId",
+        "displayName",
+        "username",
+        "serverId",
+        "serverName",
+        "serverType",
+        "serverUrl",
+        "status",
+        "expiresAt",
+        "maxDevices",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppBranding": {
+      "title": "AppBranding",
+      "description": "Global application appearance, theme preset, accent color, and brand name managed by admins.",
+      "type": "object",
+      "properties": {
+        "appName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Custom brand name shown in the launcher and top bar."
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional short subtitle displayed in the launcher footer."
+        },
+        "themePreset": {
+          "type": "string",
+          "enum": ["crimson", "royal", "emerald", "amber", "violet"],
+          "description": "Curated launcher and player visual theme preset."
+        },
+        "accentColor": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Primary hex accent color."
+        },
+        "bgTone": {
+          "type": "string",
+          "enum": ["obsidian", "midnight", "charcoal"],
+          "description": "Background dark surface tone."
+        },
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Admin UID who saved this branding document."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "appName",
+        "tagline",
+        "themePreset",
+        "accentColor",
+        "bgTone",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin UID allowlist for control panel access."
+    },
+    "/servers/{serverId}": {
+      "schema": { "$ref": "#/entities/IptvServer" },
+      "description": "Managed IPTV streaming servers (admin-only read/write)."
+    },
+    "/subscribers/{subscriberId}": {
+      "schema": { "$ref": "#/entities/Subscriber" },
+      "description": "Full subscriber directory with private contact info (admin-only)."
+    },
+    "/subscriberLogins/{loginKey}": {
+      "schema": { "$ref": "#/entities/SubscriberLogin" },
+      "description": "Exact-key credential lookup documents (no public list, no plaintext password, no PII)."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppBranding" },
+      "description": "Publicly readable branding configuration (settingId == 'branding'), admin-only writes."
+    }
+  }
+}

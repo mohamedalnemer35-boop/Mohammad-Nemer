@@ -1,0 +1,281 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Security Primitives
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidLoginKey(id) {
+      return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'mohamedalnemer35@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidUrl(val) {
+      return val is string && val.size() >= 8 && val.size() <= 500 && val.matches('^https?://.+$');
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['email', 'displayName', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidServer(data) {
+      return data.keys().hasAll(['name', 'type', 'serverUrl', 'isActive', 'isDefault', 'notes', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'type', 'serverUrl', 'isActive', 'isDefault', 'notes', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.type is string && data.type in ['xtream', 'm3u']
+        && isValidUrl(data.serverUrl)
+        && data.isActive is bool
+        && data.isDefault is bool
+        && data.notes is string && data.notes.size() <= 300
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriber(data) {
+      return data.keys().hasAll([
+          'displayName', 'username', 'loginKey', 'serverId', 'serverName',
+          'status', 'expiresAt', 'maxDevices', 'phone', 'notes',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'displayName', 'username', 'loginKey', 'serverId', 'serverName',
+          'status', 'expiresAt', 'maxDevices', 'phone', 'notes',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 64
+        && data.username.matches('^[a-zA-Z0-9_.\\-]+$')
+        && isValidLoginKey(data.loginKey)
+        && data.serverId is string && isValidId(data.serverId)
+        && data.serverName is string && data.serverName.size() >= 1 && data.serverName.size() <= 80
+        && data.status is string && data.status in ['active', 'suspended']
+        && data.expiresAt is string && data.expiresAt.size() == 10 && data.expiresAt.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.maxDevices is int && data.maxDevices >= 1 && data.maxDevices <= 10
+        && data.phone is string && data.phone.size() <= 32
+        && data.notes is string && data.notes.size() <= 300
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriberLogin(data) {
+      return data.keys().hasAll([
+          'subscriberId', 'displayName', 'username', 'serverId', 'serverName',
+          'serverType', 'serverUrl', 'status', 'expiresAt', 'maxDevices',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'subscriberId', 'displayName', 'username', 'serverId', 'serverName',
+          'serverType', 'serverUrl', 'status', 'expiresAt', 'maxDevices',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.subscriberId is string && isValidId(data.subscriberId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 64
+        && data.username.matches('^[a-zA-Z0-9_.\\-]+$')
+        && data.serverId is string && isValidId(data.serverId)
+        && data.serverName is string && data.serverName.size() >= 1 && data.serverName.size() <= 80
+        && data.serverType is string && data.serverType in ['xtream', 'm3u']
+        && isValidUrl(data.serverUrl)
+        && data.status is string && data.status in ['active', 'suspended']
+        && data.expiresAt is string && data.expiresAt.size() == 10 && data.expiresAt.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.maxDevices is int && data.maxDevices >= 1 && data.maxDevices <= 10
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBranding(data) {
+      return data.keys().hasAll([
+          'appName', 'tagline', 'themePreset', 'accentColor', 'bgTone',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'appName', 'tagline', 'themePreset', 'accentColor', 'bgTone',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 40
+        && data.tagline is string && data.tagline.size() <= 100
+        && data.themePreset is string && data.themePreset in ['crimson', 'royal', 'emerald', 'amber', 'violet']
+        && data.accentColor is string && data.accentColor.size() == 7 && data.accentColor.matches('^#[0-9a-fA-F]{6}$')
+        && data.bgTone is string && data.bgTone in ['obsidian', 'midnight', 'charcoal']
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Admins Collection
+    // ---------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isAdmin() && isValidId(adminId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(adminId)
+        && isValidAdmin(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(adminId)
+        && isValidAdmin(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // ---------------------------------------------------------
+    // Managed IPTV Servers Collection (Admin-only)
+    // ---------------------------------------------------------
+    match /servers/{serverId} {
+      allow get: if isAdmin() && isValidId(serverId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(serverId)
+        && isValidServer(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(serverId)
+        && isValidServer(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'serverUrl', 'isActive', 'isDefault', 'notes', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(serverId);
+    }
+
+    // ---------------------------------------------------------
+    // Full Subscribers Collection (Admin-only, PII isolated)
+    // ---------------------------------------------------------
+    match /subscribers/{subscriberId} {
+      allow get: if isAdmin() && isValidId(subscriberId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(subscriberId)
+        && isValidSubscriber(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/servers/$(incoming().serverId))
+        && existsAfter(/databases/$(database)/documents/subscriberLogins/$(incoming().loginKey));
+      allow update: if isAdmin()
+        && isValidId(subscriberId)
+        && isValidSubscriber(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/servers/$(incoming().serverId))
+        && existsAfter(/databases/$(database)/documents/subscriberLogins/$(incoming().loginKey))
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['expiresAt', 'status', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'username', 'loginKey', 'serverId', 'serverName',
+            'status', 'expiresAt', 'maxDevices', 'phone', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isAdmin() && isValidId(subscriberId);
+    }
+
+    // ---------------------------------------------------------
+    // Exact-Key Subscriber Login Lookup (No list, no PII, no plaintext password)
+    // ---------------------------------------------------------
+    match /subscriberLogins/{loginKey} {
+      allow get: if isValidLoginKey(loginKey);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidLoginKey(loginKey)
+        && isValidSubscriberLogin(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/subscribers/$(incoming().subscriberId));
+      allow update: if isAdmin()
+        && isValidLoginKey(loginKey)
+        && isValidSubscriberLogin(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().subscriberId == existing().subscriberId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['expiresAt', 'status', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'username', 'serverId', 'serverName',
+            'serverType', 'serverUrl', 'status', 'expiresAt', 'maxDevices', 'updatedAt'
+          ])
+        );
+      allow delete: if isAdmin() && isValidLoginKey(loginKey);
+    }
+
+    // ---------------------------------------------------------
+    // App Branding & Theme Settings (Public get on 'branding' only, Admin write)
+    // ---------------------------------------------------------
+    match /settings/{settingId} {
+      allow get: if settingId == 'branding';
+      allow list: if false;
+      allow create: if isAdmin()
+        && settingId == 'branding'
+        && isValidBranding(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && settingId == 'branding'
+        && isValidBranding(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'appName', 'tagline', 'themePreset', 'accentColor', 'bgTone', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && settingId == 'branding';
+    }
+  }
+}
