@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: maxplay-ultra-web
+    runtime: node
+    plan: free
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: NODE_ENV=production npx tsx server.ts
+    envVars:
+      - key: MAXPLAY_PANEL_URL
+        value: https://maxplay.pro8k.pro
+      - key: NODE_VERSION
+        value: "22"

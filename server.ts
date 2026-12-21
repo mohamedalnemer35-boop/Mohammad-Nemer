@@ -422,6 +422,401 @@ async function createApp() {
     }
   });
 
+  const MAXPLAY_PANEL_URL = (process.env.MAXPLAY_PANEL_URL || 'https://maxplay.pro8k.pro')
+    .trim()
+    .replace(/\/api\/?$/i, '')
+    .replace(/\/+$/, '');
+
+  interface MaxPlayServerItem {
+    id: number;
+    name: string;
+    url: string;
+    priority: number;
+  }
+
+  let maxplayConfigCache: { fetchedAt: number; data: Record<string, unknown> } | null = null;
+  let maxplayServersCache: { fetchedAt: number; data: MaxPlayServerItem[] } | null = null;
+  const MAXPLAY_CACHE_TTL_MS = 5 * 60 * 1000;
+
+  function sanitizeHttpUrl(value: unknown): string | undefined {
+    if (typeof value !== 'string') return undefined;
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.toString();
+      }
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function sanitizeHex(value: unknown, fallback: string): string {
+    return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value.trim())
+      ? value.trim()
+      : fallback;
+  }
+
+  async function fetchMaxPlayConfig(forceRefresh = false) {
+    if (!forceRefresh && maxplayConfigCache && Date.now() - maxplayConfigCache.fetchedAt < MAXPLAY_CACHE_TTL_MS) {
+      return maxplayConfigCache.data;
+    }
+    const { response } = await safeFetch(`${MAXPLAY_PANEL_URL}/api/config.php`, {
+      timeoutMs: 10000,
+      accept: 'application/json',
+    });
+    if (!response.ok) {
+      throw new Error(`تعذر جلب إعدادات لوحة التحكم (${response.status})`);
+    }
+    const json = (await response.json()) as { success?: boolean; data?: Record<string, unknown> };
+    if (!json.success || !json.data) {
+      throw new Error('استجابة غير صالحة من لوحة التحكم');
+    }
+    const d = json.data;
+    const normalized = {
+      panelUrl: MAXPLAY_PANEL_URL,
+      appName: typeof d.app_name === 'string' && d.app_name.trim() ? d.app_name.trim().slice(0, 60) : 'MaxPlay Ultra',
+      theme: typeof d.theme === 'string' ? d.theme.trim().slice(0, 60) : '',
+      primaryColor: sanitizeHex(d.primary_color, '#17c98d'),
+      secondaryColor: sanitizeHex(d.secondary_color, '#d9ac52'),
+      focusColor: sanitizeHex(d.focus_color, '#ffca69'),
+      footer: typeof d.footer === 'string' ? d.footer.trim().slice(0, 120) : '',
+      logo: sanitizeHttpUrl(d.logo),
+      background: sanitizeHttpUrl(d.background),
+      supportName: typeof d.support_name === 'string' ? d.support_name.trim().slice(0, 80) : undefined,
+      supportWhatsapp: sanitizeHttpUrl(d.support_whatsapp),
+      supportTelegram: sanitizeHttpUrl(d.support_telegram),
+      supportText: typeof d.support_text === 'string' ? d.support_text.trim().slice(0, 200) : undefined,
+      supportLink: sanitizeHttpUrl(d.support_link),
+      supportPhone: typeof d.support_phone === 'string' ? d.support_phone.trim().slice(0, 30) : undefined,
+      supportTelegramUser: typeof d.support_telegram_user === 'string' ? d.support_telegram_user.trim().slice(0, 60) : undefined,
+      refreshHours: Number(d.refresh_hours) > 0 ? Number(d.refresh_hours) : 12,
+      maintenance: String(d.maintenance || '0') === '1',
+    };
+    maxplayConfigCache = { fetchedAt: Date.now(), data: normalized };
+    return normalized;
+  }
+
+  async function fetchMaxPlayServers(forceRefresh = false): Promise<MaxPlayServerItem[]> {
+    if (!forceRefresh && maxplayServersCache && Date.now() - maxplayServersCache.fetchedAt < MAXPLAY_CACHE_TTL_MS) {
+      return maxplayServersCache.data;
+    }
+    const { response } = await safeFetch(`${MAXPLAY_PANEL_URL}/api/servers.php`, {
+      timeoutMs: 10000,
+      accept: 'application/json',
+    });
+    if (!response.ok) {
+      throw new Error(`تعذر جلب قائمة الخوادم (${response.status})`);
+    }
+    const json = (await response.json()) as {
+      success?: boolean;
+      data?: Array<{ id?: unknown; name?: unknown; url?: unknown; priority?: unknown }>;
+    };
+    if (!json.success || !Array.isArray(json.data)) {
+      throw new Error('استجابة خوادم غير صالحة من لوحة التحكم');
+    }
+    const items: MaxPlayServerItem[] = [];
+    for (const raw of json.data) {
+      const id = Number(raw.id);
+      const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 60) : '';
+      const rawUrl = typeof raw.url === 'string' ? raw.url.trim().replace(/\/+$/, '') : '';
+      const priority = Number.isFinite(Number(raw.priority)) ? Number(raw.priority) : 100;
+      const safeUrl = sanitizeHttpUrl(/^https?:\/\//i.test(rawUrl) ? rawUrl : `http://${rawUrl}`);
+      if (Number.isFinite(id) && name && safeUrl) {
+        items.push({ id, name, url: safeUrl.replace(/\/+$/, ''), priority });
+      }
+    }
+    items.sort((a, b) => a.priority - b.priority || a.id - b.id);
+    maxplayServersCache = { fetchedAt: Date.now(), data: items };
+    return items;
+  }
+
+  async function connectXtreamServer(opts: {
+    serverUrl: string;
+    username: string;
+    password: string;
+    playlistName: string;
+  }) {
+    const normalizedServer = (/^https?:\/\//i.test(opts.serverUrl) ? opts.serverUrl : `http://${opts.serverUrl}`).replace(/\/+$/, '');
+    const apiBase = `${normalizedServer}/player_api.php?username=${encodeURIComponent(opts.username)}&password=${encodeURIComponent(opts.password)}`;
+
+    const authRes = await safeFetch(apiBase, {
+      timeoutMs: 12000,
+      accept: 'application/json',
+    });
+    if (!authRes.response.ok) {
+      return {
+        ok: false as const,
+        status: 502,
+        error: `تعذر الاتصال بالخادم (رمز الحالة ${authRes.response.status})`,
+      };
+    }
+
+    const authJson = (await authRes.response.json()) as {
+      user_info?: {
+        auth?: number;
+        status?: string;
+        exp_date?: string | null;
+        max_connections?: string;
+        username?: string;
+      };
+    };
+
+    const userInfo = authJson.user_info;
+    if (!userInfo || userInfo.auth === 0) {
+      return {
+        ok: false as const,
+        status: 401,
+        error: 'بيانات الدخول غير صحيحة أو الحساب غير مفعل',
+      };
+    }
+
+    const [catsRes, streamsRes, vodCatsRes, vodRes] = await Promise.allSettled([
+      safeFetch(`${apiBase}&action=get_live_categories`, {
+        timeoutMs: 12000,
+        accept: 'application/json',
+      }),
+      safeFetch(`${apiBase}&action=get_live_streams`, {
+        timeoutMs: 15000,
+        accept: 'application/json',
+      }),
+      safeFetch(`${apiBase}&action=get_vod_categories`, {
+        timeoutMs: 10000,
+        accept: 'application/json',
+      }),
+      safeFetch(`${apiBase}&action=get_vod_streams`, {
+        timeoutMs: 12000,
+        accept: 'application/json',
+      }),
+    ]);
+
+    const categoryMap = new Map<string, string>();
+    if (catsRes.status === 'fulfilled' && catsRes.value.response.ok) {
+      const cats = (await catsRes.value.response.json()) as Array<{
+        category_id?: string | number;
+        category_name?: string;
+      }>;
+      if (Array.isArray(cats)) {
+        for (const cat of cats) {
+          if (cat.category_id !== undefined && cat.category_name) {
+            categoryMap.set(String(cat.category_id), cat.category_name);
+          }
+        }
+      }
+    }
+
+    const vodCatMap = new Map<string, string>();
+    if (vodCatsRes.status === 'fulfilled' && vodCatsRes.value.response.ok) {
+      const vcats = (await vodCatsRes.value.response.json()) as Array<{
+        category_id?: string | number;
+        category_name?: string;
+      }>;
+      if (Array.isArray(vcats)) {
+        for (const cat of vcats) {
+          if (cat.category_id !== undefined && cat.category_name) {
+            vodCatMap.set(String(cat.category_id), cat.category_name);
+          }
+        }
+      }
+    }
+
+    const playlistId = `xtream-${Date.now()}`;
+    const channels: Channel[] = [];
+
+    if (streamsRes.status === 'fulfilled' && streamsRes.value.response.ok) {
+      const streams = (await streamsRes.value.response.json()) as Array<{
+        stream_id?: string | number;
+        name?: string;
+        stream_icon?: string;
+        category_id?: string | number;
+      }>;
+      if (Array.isArray(streams)) {
+        for (let idx = 0; idx < Math.min(streams.length, 1500); idx++) {
+          const s = streams[idx];
+          const catName =
+            s.category_id !== undefined ? categoryMap.get(String(s.category_id)) : undefined;
+          const categoryKey = normalizeCategoryKey(catName);
+          const streamId = String(s.stream_id ?? idx + 1);
+          channels.push({
+            id: `${playlistId}-live-${streamId}`,
+            name: (s.name || `قناة ${idx + 1}`).trim(),
+            url: `${normalizedServer}/live/${encodeURIComponent(opts.username)}/${encodeURIComponent(opts.password)}/${encodeURIComponent(streamId)}.m3u8`,
+            logo: s.stream_icon && /^https?:\/\//i.test(s.stream_icon) ? s.stream_icon : undefined,
+            group: catName || getCategoryLabel(categoryKey),
+            categoryKey,
+            countryCode: 'INT',
+            countryName: 'بث مباشر',
+            isCustom: true,
+            playlistId,
+            playlistName: opts.playlistName,
+            contentType: 'live',
+          });
+        }
+      }
+    }
+
+    if (vodRes.status === 'fulfilled' && vodRes.value.response.ok) {
+      const movies = (await vodRes.value.response.json()) as Array<{
+        stream_id?: string | number;
+        name?: string;
+        stream_icon?: string;
+        category_id?: string | number;
+        container_extension?: string;
+      }>;
+      if (Array.isArray(movies)) {
+        for (let idx = 0; idx < Math.min(movies.length, 500); idx++) {
+          const m = movies[idx];
+          const catName =
+            m.category_id !== undefined ? vodCatMap.get(String(m.category_id)) : undefined;
+          const ext = (m.container_extension || 'mp4').replace(/[^a-zA-Z0-9]/g, '') || 'mp4';
+          const streamId = String(m.stream_id ?? idx + 1);
+          channels.push({
+            id: `${playlistId}-movie-${streamId}`,
+            name: (m.name || `فيلم ${idx + 1}`).trim(),
+            url: `${normalizedServer}/movie/${encodeURIComponent(opts.username)}/${encodeURIComponent(opts.password)}/${encodeURIComponent(streamId)}.${ext}`,
+            logo: m.stream_icon && /^https?:\/\//i.test(m.stream_icon) ? m.stream_icon : undefined,
+            group: catName || 'أفلام',
+            categoryKey: 'movies',
+            countryCode: 'INT',
+            countryName: 'فيلم',
+            isCustom: true,
+            playlistId,
+            playlistName: opts.playlistName,
+            contentType: 'movie',
+          });
+        }
+      }
+    }
+
+    if (channels.length === 0) {
+      return {
+        ok: false as const,
+        status: 422,
+        error: 'لا توجد قنوات أو أفلام متاحة في هذا الحساب',
+      };
+    }
+
+    let expiresAt: string | undefined;
+    if (userInfo.exp_date && /^\d+$/.test(String(userInfo.exp_date))) {
+      const d = new Date(Number(userInfo.exp_date) * 1000);
+      if (!Number.isNaN(d.getTime())) {
+        expiresAt = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+      }
+    }
+
+    return {
+      ok: true as const,
+      playlist: {
+        id: playlistId,
+        name: opts.playlistName,
+        addedAt: Date.now(),
+        channelCount: channels.length,
+        type: 'xtream' as const,
+        serverUrl: normalizedServer,
+        username: userInfo.username || opts.username,
+        expiresAt,
+        status: userInfo.status || 'Active',
+        maxConnections: userInfo.max_connections,
+      },
+      channels,
+    };
+  }
+
+  app.get('/api/maxplay/config', async (req, res) => {
+    try {
+      const refresh = req.query.refresh === '1';
+      const data = await fetchMaxPlayConfig(refresh);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ success: true, data });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'تعذر الاتصال بلوحة التحكم';
+      res.status(502).json({ success: false, error: message });
+    }
+  });
+
+  app.get('/api/maxplay/servers', async (req, res) => {
+    try {
+      const refresh = req.query.refresh === '1';
+      const data = await fetchMaxPlayServers(refresh);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ success: true, data });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'تعذر جلب الخوادم من لوحة التحكم';
+      res.status(502).json({ success: false, error: message });
+    }
+  });
+
+  app.post('/api/maxplay/login', async (req, res) => {
+    const body = (req.body || {}) as {
+      username?: string;
+      password?: string;
+      serverId?: number | string | null;
+    };
+    const username = typeof body.username === 'string' ? body.username.trim().slice(0, 128) : '';
+    const password = typeof body.password === 'string' ? body.password.trim().slice(0, 256) : '';
+    const requestedServerId =
+      body.serverId !== undefined && body.serverId !== null && String(body.serverId).trim() !== ''
+        ? Number(body.serverId)
+        : null;
+
+    if (!username || !password) {
+      res.status(400).json({ error: 'يرجى إدخال اسم المستخدم وكلمة المرور' });
+      return;
+    }
+
+    try {
+      const servers = await fetchMaxPlayServers(false);
+      if (servers.length === 0) {
+        res.status(502).json({ error: 'لا توجد خوادم متاحة في لوحة التحكم حالياً' });
+        return;
+      }
+
+      const candidates =
+        requestedServerId !== null && Number.isFinite(requestedServerId)
+          ? servers.filter((s) => s.id === requestedServerId)
+          : servers;
+
+      if (candidates.length === 0) {
+        res.status(404).json({ error: 'الخادم المحدد غير موجود في لوحة التحكم' });
+        return;
+      }
+
+      let lastError = 'اسم المستخدم أو كلمة المرور غير صحيحة على خوادم اللوحة';
+      let lastStatus = 401;
+
+      for (const srv of candidates) {
+        try {
+          const result = await connectXtreamServer({
+            serverUrl: srv.url,
+            username,
+            password,
+            playlistName: `${srv.name} — ${username}`,
+          });
+          if (result.ok) {
+            res.json({
+              playlist: result.playlist,
+              channels: result.channels,
+              serverName: srv.name,
+            });
+            return;
+          }
+          lastError = result.error;
+          lastStatus = result.status;
+        } catch (srvErr) {
+          lastError = srvErr instanceof Error ? srvErr.message : lastError;
+          lastStatus = 502;
+        }
+      }
+
+      res.status(lastStatus).json({ error: lastError });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'تعذر التحقق من الحساب عبر لوحة التحكم';
+      res.status(502).json({ error: message });
+    }
+  });
+
   app.post('/api/xtream', async (req, res) => {
     const body = (req.body || {}) as {
       serverUrl?: string;
@@ -443,180 +838,20 @@ async function createApp() {
       return;
     }
 
-    const normalizedServer = /^https?:\/\//i.test(rawServer) ? rawServer : `http://${rawServer}`;
-
     try {
-      const apiBase = `${normalizedServer}/player_api.php?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`;
-
-      const authRes = await safeFetch(apiBase, {
-        timeoutMs: 12000,
-        accept: 'application/json',
+      const result = await connectXtreamServer({
+        serverUrl: rawServer,
+        username,
+        password,
+        playlistName,
       });
-      if (!authRes.response.ok) {
-        res.status(502).json({ error: `تعذر الاتصال بالخادم (رمز الحالة ${authRes.response.status})` });
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
         return;
       }
-
-      const authJson = (await authRes.response.json()) as {
-        user_info?: {
-          auth?: number;
-          status?: string;
-          exp_date?: string | null;
-          max_connections?: string;
-          username?: string;
-        };
-      };
-
-      const userInfo = authJson.user_info;
-      if (!userInfo || userInfo.auth === 0) {
-        res.status(401).json({ error: 'بيانات الدخول غير صحيحة أو الحساب غير مفعل' });
-        return;
-      }
-
-      const [catsRes, streamsRes, vodCatsRes, vodRes] = await Promise.allSettled([
-        safeFetch(`${apiBase}&action=get_live_categories`, {
-          timeoutMs: 12000,
-          accept: 'application/json',
-        }),
-        safeFetch(`${apiBase}&action=get_live_streams`, {
-          timeoutMs: 15000,
-          accept: 'application/json',
-        }),
-        safeFetch(`${apiBase}&action=get_vod_categories`, {
-          timeoutMs: 10000,
-          accept: 'application/json',
-        }),
-        safeFetch(`${apiBase}&action=get_vod_streams`, {
-          timeoutMs: 12000,
-          accept: 'application/json',
-        }),
-      ]);
-
-      const categoryMap = new Map<string, string>();
-      if (catsRes.status === 'fulfilled' && catsRes.value.response.ok) {
-        const cats = (await catsRes.value.response.json()) as Array<{
-          category_id?: string | number;
-          category_name?: string;
-        }>;
-        if (Array.isArray(cats)) {
-          for (const cat of cats) {
-            if (cat.category_id !== undefined && cat.category_name) {
-              categoryMap.set(String(cat.category_id), cat.category_name);
-            }
-          }
-        }
-      }
-
-      const vodCatMap = new Map<string, string>();
-      if (vodCatsRes.status === 'fulfilled' && vodCatsRes.value.response.ok) {
-        const vcats = (await vodCatsRes.value.response.json()) as Array<{
-          category_id?: string | number;
-          category_name?: string;
-        }>;
-        if (Array.isArray(vcats)) {
-          for (const cat of vcats) {
-            if (cat.category_id !== undefined && cat.category_name) {
-              vodCatMap.set(String(cat.category_id), cat.category_name);
-            }
-          }
-        }
-      }
-
-      const playlistId = `xtream-${Date.now()}`;
-      const channels: Channel[] = [];
-
-      if (streamsRes.status === 'fulfilled' && streamsRes.value.response.ok) {
-        const streams = (await streamsRes.value.response.json()) as Array<{
-          stream_id?: string | number;
-          name?: string;
-          stream_icon?: string;
-          category_id?: string | number;
-        }>;
-        if (Array.isArray(streams)) {
-          for (let idx = 0; idx < Math.min(streams.length, 1500); idx++) {
-            const s = streams[idx];
-            const catName =
-              s.category_id !== undefined ? categoryMap.get(String(s.category_id)) : undefined;
-            const categoryKey = normalizeCategoryKey(catName);
-            const streamId = String(s.stream_id ?? idx + 1);
-            channels.push({
-              id: `${playlistId}-live-${streamId}`,
-              name: (s.name || `قناة ${idx + 1}`).trim(),
-              url: `${normalizedServer}/live/${encodeURIComponent(username)}/${encodeURIComponent(password)}/${encodeURIComponent(streamId)}.m3u8`,
-              logo: s.stream_icon && /^https?:\/\//i.test(s.stream_icon) ? s.stream_icon : undefined,
-              group: catName || getCategoryLabel(categoryKey),
-              categoryKey,
-              countryCode: 'INT',
-              countryName: 'بث مباشر',
-              isCustom: true,
-              playlistId,
-              playlistName,
-              contentType: 'live',
-            });
-          }
-        }
-      }
-
-      if (vodRes.status === 'fulfilled' && vodRes.value.response.ok) {
-        const movies = (await vodRes.value.response.json()) as Array<{
-          stream_id?: string | number;
-          name?: string;
-          stream_icon?: string;
-          category_id?: string | number;
-          container_extension?: string;
-        }>;
-        if (Array.isArray(movies)) {
-          for (let idx = 0; idx < Math.min(movies.length, 500); idx++) {
-            const m = movies[idx];
-            const catName =
-              m.category_id !== undefined ? vodCatMap.get(String(m.category_id)) : undefined;
-            const ext = (m.container_extension || 'mp4').replace(/[^a-zA-Z0-9]/g, '') || 'mp4';
-            const streamId = String(m.stream_id ?? idx + 1);
-            channels.push({
-              id: `${playlistId}-movie-${streamId}`,
-              name: (m.name || `فيلم ${idx + 1}`).trim(),
-              url: `${normalizedServer}/movie/${encodeURIComponent(username)}/${encodeURIComponent(password)}/${encodeURIComponent(streamId)}.${ext}`,
-              logo: m.stream_icon && /^https?:\/\//i.test(m.stream_icon) ? m.stream_icon : undefined,
-              group: catName || 'أفلام',
-              categoryKey: 'movies',
-              countryCode: 'INT',
-              countryName: 'فيلم',
-              isCustom: true,
-              playlistId,
-              playlistName,
-              contentType: 'movie',
-            });
-          }
-        }
-      }
-
-      if (channels.length === 0) {
-        res.status(422).json({ error: 'لا توجد قنوات أو أفلام متاحة في هذا الحساب' });
-        return;
-      }
-
-      let expiresAt: string | undefined;
-      if (userInfo.exp_date && /^\d+$/.test(String(userInfo.exp_date))) {
-        const d = new Date(Number(userInfo.exp_date) * 1000);
-        if (!Number.isNaN(d.getTime())) {
-          expiresAt = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
-        }
-      }
-
       res.json({
-        playlist: {
-          id: playlistId,
-          name: playlistName,
-          addedAt: Date.now(),
-          channelCount: channels.length,
-          type: 'xtream',
-          serverUrl: normalizedServer,
-          username: userInfo.username || username,
-          expiresAt,
-          status: userInfo.status || 'Active',
-          maxConnections: userInfo.max_connections,
-        },
-        channels,
+        playlist: result.playlist,
+        channels: result.channels,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'تعذر الاتصال بخادم Xtream';

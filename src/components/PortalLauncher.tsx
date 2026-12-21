@@ -13,11 +13,13 @@ import {
 } from 'lucide-react';
 import type { CustomPlaylist } from '../types';
 import type { AppBranding } from '../utils/theme';
+import { PWAInstallButton } from './PWAInstallButton';
 
 const CRIMSON_BACKDROP = '/src/assets/images/crimson_smoke_backdrop_1797891331302.jpg';
 
 interface PortalLauncherProps {
   branding: AppBranding;
+  maintenance?: boolean;
   totalChannels: number;
   favoriteCount: number;
   activePlaylist: CustomPlaylist | null;
@@ -95,42 +97,57 @@ function LiveTvIcon() {
   );
 }
 
-function BrandCrest({ appName }: { appName: string }) {
+function BrandCrest({ appName, logoUrl }: { appName: string; logoUrl?: string }) {
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [logoUrl]);
+
   return (
     <div className="flex flex-col items-center gap-2 select-none">
-      <div
-        className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border border-white/25 flex items-center justify-center"
-        style={{
-          background:
-            'linear-gradient(145deg, var(--brand-accent) 0%, var(--brand-accent-deep) 60%, var(--brand-accent-dark) 100%)',
-          boxShadow: '0 12px 32px rgba(var(--brand-accent-rgb), 0.45)',
-        }}
-      >
-        <svg viewBox="0 0 48 48" fill="none" className="w-9 h-9" aria-hidden="true">
-          <rect
-            x="6"
-            y="10"
-            width="36"
-            height="24"
-            rx="4"
-            stroke="#FFFFFF"
-            strokeWidth="2.6"
-          />
-          <path
-            d="M20 17.5L30 22L20 26.5V17.5Z"
-            fill="rgba(255,255,255,0.85)"
-            stroke="#FFFFFF"
-            strokeWidth="1.4"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M17 38H31"
-            stroke="#FFFFFF"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
+      {logoUrl && !logoFailed ? (
+        <img
+          src={logoUrl}
+          alt={appName}
+          onError={() => setLogoFailed(true)}
+          className="h-16 sm:h-20 max-w-[220px] object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+        />
+      ) : (
+        <div
+          className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border border-white/25 flex items-center justify-center"
+          style={{
+            background:
+              'linear-gradient(145deg, var(--brand-accent) 0%, var(--brand-accent-deep) 60%, var(--brand-accent-dark) 100%)',
+            boxShadow: '0 12px 32px rgba(var(--brand-accent-rgb), 0.45)',
+          }}
+        >
+          <svg viewBox="0 0 48 48" fill="none" className="w-9 h-9" aria-hidden="true">
+            <rect
+              x="6"
+              y="10"
+              width="36"
+              height="24"
+              rx="4"
+              stroke="#FFFFFF"
+              strokeWidth="2.6"
+            />
+            <path
+              d="M20 17.5L30 22L20 26.5V17.5Z"
+              fill="rgba(255,255,255,0.85)"
+              stroke="#FFFFFF"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M17 38H31"
+              stroke="#FFFFFF"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+            />
+          </svg>
+        </div>
+      )}
       <span className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.75)]">
         {appName}
       </span>
@@ -140,6 +157,7 @@ function BrandCrest({ appName }: { appName: string }) {
 
 export function PortalLauncher({
   branding,
+  maintenance = false,
   totalChannels,
   favoriteCount,
   activePlaylist,
@@ -156,6 +174,11 @@ export function PortalLauncher({
 }: PortalLauncherProps) {
   const [focusedTile, setFocusedTile] = useState<TileId>('live');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [bgFailed, setBgFailed] = useState(false);
+
+  useEffect(() => {
+    setBgFailed(false);
+  }, [branding.backgroundUrl]);
 
   useEffect(() => {
     const handleFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -255,9 +278,10 @@ export function PortalLauncher({
     <div className="relative min-h-screen w-full overflow-hidden flex flex-col brand-canvas text-white">
       {/* Dramatic smoke backdrop tinted dynamically by selected theme color */}
       <img
-        src={CRIMSON_BACKDROP}
+        src={branding.backgroundUrl && !bgFailed ? branding.backgroundUrl : CRIMSON_BACKDROP}
         alt=""
         aria-hidden="true"
+        onError={() => setBgFailed(true)}
         className="absolute inset-0 w-full h-full object-cover object-center opacity-55 pointer-events-none select-none mix-blend-luminosity"
       />
       <div
@@ -284,6 +308,7 @@ export function PortalLauncher({
             <ShieldCheck className="w-4 h-4" />
             لوحة التحكم
           </button>
+          <PWAInstallButton />
           <button
             type="button"
             onClick={toggleFullscreen}
@@ -302,7 +327,12 @@ export function PortalLauncher({
 
       {/* Main centered portal stage */}
       <main className="relative z-10 flex-1 w-full max-w-[1180px] mx-auto px-5 sm:px-8 py-6 flex flex-col items-center justify-center gap-7 sm:gap-9">
-        <BrandCrest appName={branding.appName} />
+        {maintenance && (
+          <div className="w-full max-w-2xl px-4 py-2.5 rounded-xl border border-amber-400/40 bg-amber-500/15 text-amber-100 text-xs sm:text-sm text-center">
+            التطبيق حالياً في وضع الصيانة المؤقت من لوحة التحكم.
+          </div>
+        )}
+        <BrandCrest appName={branding.appName} logoUrl={branding.logoUrl} />
 
         {/* Signature 3-zone launcher tile grid */}
         <div className="w-full grid grid-cols-1 lg:grid-cols-[310px_1fr_280px] gap-4 sm:gap-5 items-stretch">

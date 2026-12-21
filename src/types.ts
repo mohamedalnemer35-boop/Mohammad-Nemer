@@ -91,3 +91,32 @@ export interface ChannelsApiResponse {
   fetchedAt: number;
   fallback?: boolean;
 }
+
+export interface MaxPlayPanelServer {
+  id: number;
+  name: string;
+  url: string;
+  priority: number;
+}
+
+export interface MaxPlayPanelConfig {
+  panelUrl: string;
+  appName: string;
+  theme: string;
+  primaryColor: string;
+  secondaryColor: string;
+  focusColor: string;
+  footer: string;
+  logo?: string;
+  background?: string;
+  supportName?: string;
+  supportWhatsapp?: string;
+  supportTelegram?: string;
+  supportText?: string;
+  supportLink?: string;
+  supportPhone?: string;
+  supportTelegramUser?: string;
+  refreshHours?: number;
+  maintenance: boolean;
+}
+

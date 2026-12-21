@@ -235,10 +235,25 @@ export function AdminPanel({ branding, onBrandingSaved, onBack }: AdminPanelProp
 
   const handleSignIn = async () => {
     setAuthBusy(true);
+    setNotice(null);
     try {
       await signInWithPopup(auth, googleProvider);
-    } catch {
-      showToast('err', 'تعذر تسجيل الدخول بحساب Google');
+    } catch (error: unknown) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code || '')
+          : '';
+      if (code === 'auth/popup-blocked') {
+        showToast('err', 'المتصفح منع نافذة تسجيل الدخول. اسمح بالنوافذ المنبثقة ثم حاول مرة أخرى.');
+      } else if (code === 'auth/unauthorized-domain') {
+        showToast('err', 'هذا الرابط غير مضاف في Authorized domains داخل إعدادات Firebase Auth.');
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        showToast('err', 'تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.');
+      } else if (code === 'auth/network-request-failed') {
+        showToast('err', 'تعذر الاتصال بخدمة تسجيل الدخول. تحقق من الإنترنت ثم حاول مجدداً.');
+      } else {
+        showToast('err', `تعذر تسجيل الدخول بحساب Google${code ? ` (${code})` : ''}`);
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -684,6 +699,17 @@ export function AdminPanel({ branding, onBrandingSaved, onBack }: AdminPanelProp
                 : 'سجّل الدخول بحساب المدير لإدارة المشتركين والخوادم وتخصيص ألوان وثيم التطبيق.'}
             </p>
           </div>
+          {notice && (
+            <div
+              className={`px-3.5 py-2.5 rounded-xl border text-xs font-medium leading-relaxed ${
+                notice.type === 'ok'
+                  ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
+                  : 'bg-red-500/15 border-red-500/40 text-red-200'
+              }`}
+            >
+              {notice.text}
+            </div>
+          )}
           <div className="flex flex-col gap-2.5">
             <button
               type="button"

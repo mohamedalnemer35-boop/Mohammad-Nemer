@@ -18,6 +18,8 @@ import type {
   Channel,
   ChannelsApiResponse,
   CustomPlaylist,
+  MaxPlayPanelConfig,
+  MaxPlayPanelServer,
   PlayerSettings,
 } from './types';
 import { doc, getDoc } from 'firebase/firestore';
@@ -38,6 +40,7 @@ import { ChannelSidebar } from './components/ChannelSidebar';
 import { ChannelGrid } from './components/ChannelGrid';
 import { ChannelAvatar } from './components/ChannelAvatar';
 import { AddPlaylistModal } from './components/AddPlaylistModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 const STORAGE_KEYS = {
   favorites: 'shasha_favorites_v1',
@@ -80,8 +83,62 @@ function readJsonStorage<T>(key: string, fallback: T): T {
 }
 
 export default function App() {
-  const [view, setView] = useState<AppView>('launcher');
+  const [view, setView] = useState<AppView>(() => {
+    if (typeof window === 'undefined') return 'launcher';
+    const path = window.location.pathname.replace(/\/+$/, '');
+    const hash = window.location.hash.replace(/^#\/?/, '').replace(/\/+$/, '');
+    const params = new URLSearchParams(window.location.search);
+    if (
+      path === '/admin' ||
+      path.endsWith('/admin') ||
+      hash === 'admin' ||
+      params.has('admin') ||
+      params.get('view') === 'admin'
+    ) {
+      return 'admin';
+    }
+    return 'launcher';
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const isAdminUrl = () => {
+      const path = window.location.pathname.replace(/\/+$/, '');
+      const hash = window.location.hash.replace(/^#\/?/, '').replace(/\/+$/, '');
+      const params = new URLSearchParams(window.location.search);
+      return (
+        path === '/admin' ||
+        path.endsWith('/admin') ||
+        hash === 'admin' ||
+        params.has('admin') ||
+        params.get('view') === 'admin'
+      );
+    };
+    const handleNav = () => {
+      setView((prev) => (isAdminUrl() ? 'admin' : prev === 'admin' ? 'launcher' : prev));
+    };
+    window.addEventListener('popstate', handleNav);
+    window.addEventListener('hashchange', handleNav);
+    return () => {
+      window.removeEventListener('popstate', handleNav);
+      window.removeEventListener('hashchange', handleNav);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const path = window.location.pathname.replace(/\/+$/, '');
+    const onAdminPath = path === '/admin' || path.endsWith('/admin');
+    const search = window.location.search;
+    if (view === 'admin' && !onAdminPath) {
+      window.history.replaceState(null, '', `/admin${search}`);
+    } else if (view !== 'admin' && onAdminPath) {
+      window.history.replaceState(null, '', `/${search}`);
+    }
+  }, [view]);
   const [branding, setBranding] = useState<AppBranding>(DEFAULT_BRANDING);
+  const [maxplayConfig, setMaxplayConfig] = useState<MaxPlayPanelConfig | null>(null);
+  const [maxplayServers, setMaxplayServers] = useState<MaxPlayPanelServer[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -192,33 +249,82 @@ export default function App() {
     applyBrandingToDocument(branding);
   }, [branding]);
 
-  // Startup Firestore connection check & load global app branding
+  const fetchMaxPlayPanel = useCallback(async (refresh = false) => {
+    const q = refresh ? '?refresh=1' : '';
+    const [cfgRes, srvRes] = await Promise.allSettled([
+      fetch(`/api/maxplay/config${q}`),
+      fetch(`/api/maxplay/servers${q}`),
+    ]);
+
+    let appliedPanelBranding = false;
+    if (cfgRes.status === 'fulfilled' && cfgRes.value.ok) {
+      try {
+        const json = (await cfgRes.value.json()) as { success?: boolean; data?: MaxPlayPanelConfig };
+        if (json.success && json.data) {
+          const cfg = json.data;
+          setMaxplayConfig(cfg);
+          setBranding({
+            appName: cfg.appName || DEFAULT_BRANDING.appName,
+            tagline: cfg.footer || cfg.theme || DEFAULT_BRANDING.tagline,
+            themePreset: 'emerald',
+            accentColor: cfg.primaryColor || DEFAULT_BRANDING.accentColor,
+            secondaryColor: cfg.secondaryColor,
+            focusColor: cfg.focusColor,
+            logoUrl: cfg.logo,
+            backgroundUrl: cfg.background,
+            bgTone: 'obsidian',
+          });
+          appliedPanelBranding = true;
+        }
+      } catch {
+        // Ignore malformed panel config
+      }
+    }
+
+    if (srvRes.status === 'fulfilled' && srvRes.value.ok) {
+      try {
+        const json = (await srvRes.value.json()) as { success?: boolean; data?: MaxPlayPanelServer[] };
+        if (json.success && Array.isArray(json.data)) {
+          setMaxplayServers(json.data);
+        }
+      } catch {
+        // Ignore malformed server list
+      }
+    }
+
+    return appliedPanelBranding;
+  }, []);
+
+  // Startup: connect to user's MaxPlay Ultra panel, and fall back to Firestore branding if unreachable
   useEffect(() => {
     testFirestoreConnection();
-    getDoc(doc(db, 'settings', 'branding'))
-      .then((snap) => {
-        if (!snap.exists()) return;
-        const d = snap.data();
-        const preset = ['crimson', 'royal', 'emerald', 'amber', 'violet'].includes(d.themePreset)
-          ? (d.themePreset as ThemePresetId)
-          : DEFAULT_BRANDING.themePreset;
-        const bgTone = ['obsidian', 'midnight', 'charcoal'].includes(d.bgTone)
-          ? (d.bgTone as BgToneId)
-          : DEFAULT_BRANDING.bgTone;
-        setBranding({
-          appName: typeof d.appName === 'string' && d.appName.trim() ? d.appName.trim() : DEFAULT_BRANDING.appName,
-          tagline: typeof d.tagline === 'string' ? d.tagline.trim() : DEFAULT_BRANDING.tagline,
-          themePreset: preset,
-          accentColor: typeof d.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(d.accentColor)
-            ? d.accentColor
-            : DEFAULT_BRANDING.accentColor,
-          bgTone,
+    fetchMaxPlayPanel(false).then((appliedPanelBranding) => {
+      if (appliedPanelBranding) return;
+      getDoc(doc(db, 'settings', 'branding'))
+        .then((snap) => {
+          if (!snap.exists()) return;
+          const d = snap.data();
+          const preset = ['crimson', 'royal', 'emerald', 'amber', 'violet'].includes(d.themePreset)
+            ? (d.themePreset as ThemePresetId)
+            : DEFAULT_BRANDING.themePreset;
+          const bgTone = ['obsidian', 'midnight', 'charcoal'].includes(d.bgTone)
+            ? (d.bgTone as BgToneId)
+            : DEFAULT_BRANDING.bgTone;
+          setBranding({
+            appName: typeof d.appName === 'string' && d.appName.trim() ? d.appName.trim() : DEFAULT_BRANDING.appName,
+            tagline: typeof d.tagline === 'string' ? d.tagline.trim() : DEFAULT_BRANDING.tagline,
+            themePreset: preset,
+            accentColor: typeof d.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(d.accentColor)
+              ? d.accentColor
+              : DEFAULT_BRANDING.accentColor,
+            bgTone,
+          });
+        })
+        .catch(() => {
+          // Keep default branding if offline or not yet configured
         });
-      })
-      .catch(() => {
-        // Keep default branding if offline or not yet configured
-      });
-  }, []);
+    });
+  }, [fetchMaxPlayPanel]);
 
   // Persist local preferences
   useEffect(() => {
@@ -447,6 +553,8 @@ export default function App() {
         isOpen={addModalOpen}
         savedPlaylists={customPlaylists}
         activePlaylistId={activePlaylistId}
+        maxplayServers={maxplayServers}
+        maxplayAppName={maxplayConfig?.appName}
         onSelectPlaylist={(id) => {
           setActivePlaylistId(id);
           setActiveChannelId(null);
@@ -468,6 +576,7 @@ export default function App() {
       <AccountModal
         isOpen={accountModalOpen}
         activePlaylist={activePlaylist}
+        panelConfig={maxplayConfig}
         totalChannels={allChannels.length}
         favoriteCount={favoriteList.length}
         recentCount={recentIds.length}
@@ -477,6 +586,8 @@ export default function App() {
         onOpenAdmin={() => setView('admin')}
         onClose={() => setAccountModalOpen(false)}
       />
+
+      <OfflineIndicator />
     </>
   );
 
@@ -495,6 +606,7 @@ export default function App() {
       <>
         <PortalLauncher
           branding={branding}
+          maintenance={Boolean(maxplayConfig?.maintenance)}
           totalChannels={allChannels.length}
           favoriteCount={favoriteList.length}
           activePlaylist={activePlaylist}
@@ -524,7 +636,10 @@ export default function App() {
           onOpenAccount={() => setAccountModalOpen(true)}
           onOpenChangePlaylist={() => setAddModalOpen(true)}
           onOpenSettings={() => setSettingsModalOpen(true)}
-          onReloadPortal={() => fetchChannels(source, true)}
+          onReloadPortal={() => {
+            fetchChannels(source, true);
+            fetchMaxPlayPanel(true);
+          }}
           onOpenFavorites={() => setView('favorites')}
           onOpenAdmin={() => setView('admin')}
         />

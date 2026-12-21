@@ -6,6 +6,10 @@ export interface AppBranding {
   tagline: string;
   themePreset: ThemePresetId;
   accentColor: string;
+  secondaryColor?: string;
+  focusColor?: string;
+  logoUrl?: string;
+  backgroundUrl?: string;
   bgTone: BgToneId;
 }
 
@@ -66,12 +70,24 @@ export function applyBrandingToDocument(branding: AppBranding): void {
   root.style.setProperty('--brand-accent-dark', mixRgb(rgb, 0.30));
   root.style.setProperty('--brand-accent-border', `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.42)`);
   root.style.setProperty('--brand-accent-soft', `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.16)`);
+  if (branding.secondaryColor && /^#[0-9a-fA-F]{6}$/.test(branding.secondaryColor)) {
+    root.style.setProperty('--brand-secondary', branding.secondaryColor);
+  }
+  if (branding.focusColor && /^#[0-9a-fA-F]{6}$/.test(branding.focusColor)) {
+    root.style.setProperty('--brand-focus', branding.focusColor);
+  } else {
+    root.style.setProperty('--brand-focus', '#FFFFFF');
+  }
   root.style.setProperty('--brand-canvas', bg.canvas);
   root.style.setProperty('--brand-surface', bg.surface);
   root.style.setProperty('--brand-elevated', bg.elevated);
 
-  // Sync document title dynamically
+  // Sync document title and Android/PWA status bar color dynamically
   if (branding.appName) {
     document.title = `${branding.appName} — ${branding.tagline || 'بث القنوات المباشر'}`;
+  }
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta && /^#[0-9a-fA-F]{6}$/.test(branding.accentColor)) {
+    themeMeta.setAttribute('content', branding.accentColor);
   }
 }

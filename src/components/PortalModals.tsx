@@ -1,5 +1,5 @@
-import { Maximize, Server, ShieldCheck, Star, Trash2, X } from 'lucide-react';
-import type { CustomPlaylist, PlayerSettings } from '../types';
+import { ExternalLink, Maximize, MessageCircle, Send, Server, ShieldCheck, Star, Trash2, X } from 'lucide-react';
+import type { CustomPlaylist, MaxPlayPanelConfig, PlayerSettings } from '../types';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -207,6 +207,7 @@ export function SettingsModal({
 interface AccountModalProps {
   isOpen: boolean;
   activePlaylist: CustomPlaylist | null;
+  panelConfig?: MaxPlayPanelConfig | null;
   totalChannels: number;
   favoriteCount: number;
   recentCount: number;
@@ -220,6 +221,7 @@ interface AccountModalProps {
 export function AccountModal({
   isOpen,
   activePlaylist,
+  panelConfig = null,
   totalChannels,
   favoriteCount,
   recentCount,
@@ -352,6 +354,50 @@ export function AccountModal({
               <Star className="w-4 h-4" />
               المفضلة
             </button>
+            {panelConfig && (panelConfig.supportWhatsapp || panelConfig.supportTelegram || panelConfig.panelUrl) && (
+              <div className="w-full pt-3 mt-1 border-t border-white/[0.08] space-y-2">
+                {panelConfig.supportName && (
+                  <p className="text-xs text-white/60 text-center">
+                    {panelConfig.supportName}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {panelConfig.supportWhatsapp && /^https?:\/\//i.test(panelConfig.supportWhatsapp) && (
+                    <a
+                      href={panelConfig.supportWhatsapp}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 py-2 px-3 text-xs font-medium bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-200 border border-emerald-500/30 rounded-lg inline-flex items-center justify-center gap-1.5"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      واتساب الدعم
+                    </a>
+                  )}
+                  {panelConfig.supportTelegram && /^https?:\/\//i.test(panelConfig.supportTelegram) && (
+                    <a
+                      href={panelConfig.supportTelegram}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 py-2 px-3 text-xs font-medium bg-sky-600/20 hover:bg-sky-600/30 text-sky-200 border border-sky-500/30 rounded-lg inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      تيليجرام الدعم
+                    </a>
+                  )}
+                </div>
+                {panelConfig.panelUrl && /^https?:\/\//i.test(panelConfig.panelUrl) && (
+                  <a
+                    href={panelConfig.panelUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2.5 px-4 text-xs font-medium bg-white/[0.07] hover:bg-white/[0.12] text-white border border-white/15 rounded-lg inline-flex items-center justify-center gap-2"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    فتح لوحة MaxPlay Ultra ({new URL(panelConfig.panelUrl).hostname})
+                  </a>
+                )}
+              </div>
+            )}
             {onOpenAdmin && (
               <button
                 type="button"
@@ -359,10 +405,10 @@ export function AccountModal({
                   onClose();
                   onOpenAdmin();
                 }}
-                className="w-full py-2.5 px-4 text-sm font-medium bg-white/[0.06] hover:bg-white/[0.12] text-white border border-white/15 rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
+                className="w-full py-2.5 px-4 text-xs font-medium bg-white/[0.04] hover:bg-white/[0.09] text-white/75 hover:text-white border border-white/10 rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
               >
-                <ShieldCheck className="w-4 h-4" />
-                فتح لوحة التحكم (المشتركين والخوادم والثيم)
+                <ShieldCheck className="w-3.5 h-3.5" />
+                إدارة اللوحة الداخلية المدمجة
               </button>
             )}
           </div>

@@ -12,7 +12,12 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import type { Channel, CustomPlaylist, SubscriberLoginDoc } from '../types';
+import type {
+  Channel,
+  CustomPlaylist,
+  MaxPlayPanelServer,
+  SubscriberLoginDoc,
+} from '../types';
 import { computeSubscriberLoginKey, db } from '../firebase';
 import {
   CATEGORY_LABELS,
@@ -26,6 +31,8 @@ interface AddPlaylistModalProps {
   isOpen: boolean;
   savedPlaylists?: CustomPlaylist[];
   activePlaylistId?: string | null;
+  maxplayServers?: MaxPlayPanelServer[];
+  maxplayAppName?: string;
   onSelectPlaylist?: (playlistId: string | null) => void;
   onDeletePlaylist?: (playlistId: string) => void;
   onClose: () => void;
@@ -38,6 +45,8 @@ export function AddPlaylistModal({
   isOpen,
   savedPlaylists = [],
   activePlaylistId = null,
+  maxplayServers = [],
+  maxplayAppName,
   onSelectPlaylist,
   onDeletePlaylist,
   onClose,
@@ -47,9 +56,10 @@ export function AddPlaylistModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Subscriber login state (username + password only, auto-routes to assigned panel server!)
+  // Subscriber login state (username + password only, auto-routes to panel servers!)
   const [subUser, setSubUser] = useState('');
   const [subPass, setSubPass] = useState('');
+  const [selectedServerId, setSelectedServerId] = useState<string>('');
   const [showSubPass, setShowSubPass] = useState(false);
 
   // Direct Xtream tab state
@@ -86,8 +96,8 @@ export function AddPlaylistModal({
   const handleSubscriberLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const username = subUser.trim().toLowerCase();
-    const password = subPass;
+    const username = subUser.trim();
+    const password = subPass.trim();
 
     if (!username || !password) {
       setError('يرجى إدخال اسم المستخدم وكلمة المرور');
@@ -96,7 +106,32 @@ export function AddPlaylistModal({
 
     setLoading(true);
     try {
-      const loginKey = await computeSubscriberLoginKey(username, password);
+      // 1) Authenticate directly against the connected MaxPlay Ultra panel servers
+      if (maxplayServers.length > 0) {
+        const panelRes = await fetch('/api/maxplay/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username,
+            password,
+            serverId: selectedServerId ? Number(selectedServerId) : null,
+          }),
+        });
+        const panelJson = await panelRes.json();
+        if (panelRes.ok && panelJson.playlist && Array.isArray(panelJson.channels)) {
+          onImport(panelJson.playlist, panelJson.channels);
+          setSubPass('');
+          resetAndClose();
+          return;
+        }
+        // If user explicitly picked a panel server, surface that server's error directly
+        if (selectedServerId) {
+          throw new Error(panelJson.error || 'اسم المستخدم أو كلمة المرور غير صحيحة');
+        }
+      }
+
+      // 2) Fallback: check internal Firebase subscriber directory
+      const loginKey = await computeSubscriberLoginKey(username.toLowerCase(), password);
       const snap = await getDoc(doc(db, 'subscriberLogins', loginKey));
 
       if (!snap.exists()) {
@@ -487,8 +522,29 @@ export function AddPlaylistModal({
           {tab === 'subscriber' && (
             <form onSubmit={handleSubscriberLogin} className="space-y-4">
               <p className="text-xs text-white/60 leading-relaxed">
-                أدخل اسم المستخدم وكلمة المرور المفعّلين في لوحة التحكم للاتصال المباشر بخادمك وتشغيل القنوات فوراً.
+                {maxplayServers.length > 0
+                  ? `متصل بلوحة ${maxplayAppName || 'MaxPlay Ultra'} — أدخل اسم المستخدم وكلمة المرور للاتصال المباشر بالخادم وتشغيل القنوات فوراً.`
+                  : 'أدخل اسم المستخدم وكلمة المرور المفعّلين في لوحة التحكم للاتصال المباشر بخادمك وتشغيل القنوات فوراً.'}
               </p>
+              {maxplayServers.length > 0 && (
+                <div>
+                  <label className="block text-xs font-medium text-white/75 mb-1.5">
+                    الخادم (من لوحة التحكم)
+                  </label>
+                  <select
+                    value={selectedServerId}
+                    onChange={(e) => setSelectedServerId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-sm bg-black/40 text-white border border-white/[0.1] rounded-lg focus:outline-none focus:border-white/35"
+                  >
+                    <option value="">تلقائي (فحص جميع خوادم اللوحة: {maxplayServers.length})</option>
+                    {maxplayServers.map((srv) => (
+                      <option key={srv.id} value={String(srv.id)}>
+                        {srv.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-medium text-white/75 mb-1.5">
                   اسم المستخدم
